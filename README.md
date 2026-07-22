@@ -1,4 +1,6 @@
 # Duco RF Gateway + Power Monitor
+<img width="1536" height="2048" alt="IMG_3045" src="removed-image" />
+
 
 An ESP8266 (Wemos D1 Mini) firmware that tries to **join and control a Duco
 Silent ventilation unit over its 868 MHz RF link** (CC1101 radio), while
