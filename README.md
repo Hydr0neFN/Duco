@@ -1,3 +1,5 @@
+**English** · [繁體中文](README.zh-TW.md)
+
 # Duco RF Gateway + Power Monitor
 <img width="1536" height="2048" alt="IMG_3045" src="removed-image" />
 
