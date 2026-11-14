@@ -14,14 +14,14 @@ RF 無線（CC1101 模組）加入並控制它；另一邊數電表上的脈衝 
 |---|---|
 | 問題 | 用 868 MHz RF 加入並控制 Duco Silent 通風機，同時用電表的脈衝 LED 監控家庭用電。 |
 | 做了什麼 | ESP8266 韌體，搭配 CC1101 無線模組、光電電晶體電力量測、TM1637 顯示器，並接到 MQTT / Home Assistant。 |
-| 結果 | 通風這一半沒成功：RF 配對/加入（join）與 Ducobox 的信號交換從未完成。電表 + MQTT 那一半運作正常。 |
+| 結果 | 通風這一半沒成功：RF 配對/加入（join）與 Ducobox 的交握從未完成。電表 + MQTT 那一半運作正常。 |
 | 技術 | PlatformIO、ESP8266 Arduino、CC1101、TM1637、PubSubClient、Home Assistant MQTT discovery。 |
 | 狀態 | 已封存（archived）。留著當參考；暖氣控制後來用別的方法解決，這條路就停掉了。 |
 
 ## 負面結果
 
 CC1101 監聽器可以穩定**收到** Duco 的風速/模式封包，但韌體一直沒能和 Ducobox
-完成 RF **配對/加入（pairing/join）**信號交換，就算直接碰得到主機板、也按了配對
+完成 RF **配對/加入（pairing/join）**交握，就算直接碰得到主機板、也按了配對
 按鈕，還是不行。沒完成 join 就送不出指令。暖氣控制後來改用另一種做法（帶參數模式的
 RF 開關）解決，這個專案就停了。
 
@@ -52,7 +52,7 @@ Ducobox ──868 MHz──▶ CC1101 ──▶ ESP8266 (D1 Mini) ──┬─�
   `lib/Duco/`（改編自
   [arnemauer/Ducobox-ESPEasy-Plugin](https://github.com/arnemauer/Ducobox-ESPEasy-Plugin)）。
 - **加入嘗試。** 開機後（等過 `AUTO_JOIN_DELAY_S`）或收到 `duco/join` MQTT 主題時，
-  韌體會跑一次多階段的 join 信號交換，之後每隔 `AUTO_JOIN_RETRY_S` 再送一次。
+  韌體會跑一次多階段的 join 交握，之後每隔 `AUTO_JOIN_RETRY_S` 再送一次。
   Ducobox 從頭到尾都沒回應這個 join。
 - **電表。** 光電電晶體訊號從 A0 讀進來，用遲滯（hysteresis）判斷（上升 > 滿量程的
   0.7，下降 < 滿量程的 0.3）。LED 每閃一次就是一個電表脈衝；即時瓦數 =
@@ -68,7 +68,7 @@ Ducobox ──868 MHz──▶ CC1101 ──▶ ESP8266 (D1 Mini) ──┬─�
 
 **量測。** 監聽器收 Ducobox 的封包收得很好，所以 RX、調變、頻率都是對的。
 
-**原因（推測）。** join 信號交換其實實作得很完整（多階段，含 ACK 重送）。問題可能出在：
+**原因（推測）。** join 交握其實實作得很完整（多階段，含 ACK 重送）。問題可能出在：
 Ducobox 只在*它自己*進入配對模式時才接受 join，而那個時間視窗要剛好對上閘道送出的
 join burst（`AUTO_JOIN_DELAY_S`，預設 5 秒）—— 這個時序一直沒對到過。
 
