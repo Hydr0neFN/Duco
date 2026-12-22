@@ -2,54 +2,50 @@
 
 # MQTT topics, configuration and hardware
 
-Setup details for the Duco RF Gateway + Power Monitor. See [README](../README.md)
-for the project overview and status.
+Setup details for the Duco RF Gateway + Power Monitor. See [README](../README.md) for the project overview and status.
 
 ## MQTT topics
 
 **Published**
 
-| Topic | Payload | Cadence |
-|-------|---------|---------|
-| `power/watts` | instantaneous watts | ~5 s |
-| `power/total_kwh` | cumulative energy | ~60 s |
-| `duco/mode` | current ventilation mode | on change |
-| `duco/joined` | join state + addr/networkId (retained) | on join |
+| Topic | Payload | When |
+|---|---|---|
+| `power/watts` | instantaneous watts | every 5 s |
+| `power/total_kwh` | energy since boot, retained | every 60 s |
+| `duco/status` | `online` / `offline` (last will), retained | on connect and disconnect |
+| `duco/mode` | ventilation mode, retained. Stays at the default `auto` until a join succeeds | after each received radio packet |
+| `duco/joined` | `addr=... nid=...`, retained | on a successful join (never seen here) |
+| `display/state` | `ON` / `OFF`, retained | on connect and on change |
 
 **Subscribed**
 
 | Topic | Action |
-|-------|--------|
-| `duco/set` | set ventilation mode |
-| `duco/join` | trigger an RF join attempt |
-| `display/set` | turn the TM1637 on/off |
+|---|---|
+| `duco/set` | `auto`, `low`, `medium`, `high` |
+| `duco/join` | `start` sends a join packet |
+| `display/set` | `ON` turns the display on, anything else turns it off |
 
-Home Assistant discovery (`homeassistant/*`) registers: Ventilation Mode
-(select), Duco Status (binary_sensor), Power Usage (sensor), Total Energy
-(sensor), Display Power (switch) — 5 entities.
+Home Assistant discovery (`homeassistant/*`) registers 5 entities: Ventilation Mode (select), Duco Status (binary_sensor), Power Usage (sensor), Total Energy (sensor) and Display Power (switch). Total Energy starts again from 0 after a reboot.
 
 ## Configuration
 
-- **`include/config.h`** — pins, power-meter thresholds, Duco device address /
-  network ID, radio TX power, MQTT host/port, static IP.
-- **`include/secrets.h`** — WiFi + OTA credentials. **Not committed.** Copy the
-  template and fill in your own:
+- **`include/config.h`**: pins, power-meter thresholds, Duco device address and network ID, radio TX power, MQTT host and port.
+- **`src/main.cpp`**, `connectWifi()`: static IP, gateway and DNS. The `STATIC_*` macros in `config.h` are not used.
+- **`include/secrets.h`**: WiFi and OTA credentials, not committed. Copy the template:
 
   ```bash
   cp include/secrets.example.h include/secrets.h
   ```
 
-First-boot Duco fields: leave `DUCO_DEVICE_ADDRESS = 0`; on a successful join the
-firmware prints + publishes the assigned address and network ID, which you then
-paste into `config.h` and reflash. (In practice the join never succeeded here.)
+On first boot leave `DUCO_DEVICE_ADDRESS = 0`. After a successful join the firmware prints and publishes the assigned address and network ID; you paste them into `config.h` and reflash. (The join never succeeded here.)
 
 ## Hardware
 
 | Item | Detail |
 |------|--------|
 | MCU | Wemos D1 Mini (ESP8266 @ 160 MHz) |
-| Radio | CC1101 868 MHz transceiver (SPI) |
-| Display | TM1637 4-digit 7-segment |
+| Radio | CC1101 868 MHz transceiver (SPI), transmit power `0xC1` (10.3 dBm) |
+| Display | 3-digit 7-segment module driven through the TM1637 library |
 | Power sense | Phototransistor over the meter's impulse LED, into A0 (ADC) |
 
 ### Pin map (D1 Mini)

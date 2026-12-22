@@ -2,141 +2,88 @@
 
 # Duco RF Gateway + Power Monitor
 
-An ESP8266 (Wemos D1 Mini) firmware that tries to join and control a Duco
-Silent ventilation unit over its 868 MHz RF link (CC1101 radio), counts the
-pulse LED on the electricity meter to monitor household power, and reports
-everything to Home Assistant over MQTT. This is a home project, kept as a
-reference.
+I wanted a Wemos D1 Mini to set the speed of the Duco Silent ventilation unit in my ceiling over its 868 MHz radio. It never got through pairing. The other job on the same board, turning the blinks of the electricity meter's LED into watts in Home Assistant, worked. The repo is archived and kept as a reference.
 
-<img width="1536" height="2048" alt="IMG_3045" src="removed-image" />
+<p>
+<img src="docs/img/gateway-board.jpg" width="360" alt="The gateway board hanging next to a light switch: a three-digit red display showing three dashes, a CC1101 radio with a coil antenna and a Wemos D1 Mini on perfboard">
+<img src="docs/img/ducobox-open.jpg" width="270" alt="The Duco Silent unit opened in a ceiling cupboard, with its RF control board and a lit green LED">
+</p>
 
-## At a glance
+*Left: the gateway, showing "- - -" (no load measured). Right: the unit it was meant to control. Its board is silkscreened `DUCO_RFB_BASIC-2V3`.*
 
-| | |
-|---|---|
-| Problem | Join and control a Duco Silent ventilation unit over 868 MHz RF; monitor household power from the meter's pulse LED. |
-| What I built | ESP8266 firmware with a CC1101 radio, a phototransistor power sensor, a TM1637 display and MQTT / Home Assistant integration. |
-| Result | The ventilation half did not work: the RF join / pairing handshake with the Ducobox never completed. The power-meter + MQTT half works. |
-| Stack | PlatformIO, ESP8266 Arduino, CC1101, TM1637, PubSubClient, Home Assistant MQTT discovery. |
-| Status | Archived. Kept as a reference; heating control was solved another way, so this line of work was dropped. |
+## Where pairing stops
 
-## Negative result
+A Duco accessory joins in four radio messages. The gateway introduces itself with the hardware ID of a CO2 sensor and sends the first one. The Ducobox never answered it, so the other three never happened.
 
-The CC1101 sniffer reliably *receives* Duco speed/mode packets, but the
-firmware never managed to complete the RF **pairing/join** handshake with the
-Ducobox, even with physical access to the mainboard and the pairing button
-pressed. Without a join, the firmware cannot send commands. Heating control was
-solved a different way (an RF switch with a parameter mode), so this line of
-work was dropped.
-
-| Feature | State |
-|---------|-------|
-| CC1101 868 MHz packet **sniffing** (Duco mode/speed) | ✅ works |
-| Power-meter pulse counting → watts / kWh | ✅ works |
-| MQTT publish + Home Assistant auto-discovery | ✅ works |
-| TM1637 live-wattage display | ✅ works |
-| OTA reflash | ✅ works |
-| Duco RF **join / pairing** (to *send* commands) | ❌ never completed |
-
-## How it works
-
-<img width="2160" height="3840" alt="5A009B2B-4272-4DF9-BD02-02433DA3A89B" src="removed-image" />
-
-```
-meter pulse LED ──▶ phototransistor ──▶ A0 (ADC) ──▶ watts / kWh
-                                                      │
-Ducobox ──868 MHz──▶ CC1101 ──▶ ESP8266 (D1 Mini) ──┬─▶ MQTT ──▶ Home Assistant
-                        ▲                            │
-                     join (never acked)              └─▶ TM1637 display
+```mermaid
+sequenceDiagram
+    participant G as Gateway
+    participant D as Ducobox
+    loop first after 5 s, then every 30 s
+        G->>D: join1 (ID of a CO2 sensor)
+    end
+    Note over G,D: it stops here, no reply
+    D-->>G: join2 (network ID)
+    G-->>D: join3
+    D-->>G: join4 (device address)
+    G-->>D: join4 ACK
 ```
 
-- **CC1101 / Duco RF.** Radio tuned to **868.326 MHz**, GFSK, 38.38 kBaud,
-  variable-length packets with CRC — the Duco air parameters. A 3-slot
-  inbox/outbox message queue with ACK retry (300 ms window, up to 3 retries)
-  mirrors the Duco protocol. The driver and protocol state machine live in
-  `lib/Duco/` (based on
-  [arnemauer/Ducobox-ESPEasy-Plugin](https://github.com/arnemauer/Ducobox-ESPEasy-Plugin)).
-- **Join attempt.** On boot (after `AUTO_JOIN_DELAY_S`) or on the `duco/join`
-  MQTT topic, the firmware runs a multi-stage join handshake and re-sends it
-  every `AUTO_JOIN_RETRY_S`. The Ducobox never acknowledged the join.
-- **Power meter.** The phototransistor signal is read on A0 with hysteresis
-  (rising > 0.7, falling < 0.3 of full scale). Each LED pulse is one meter
-  impulse; instantaneous watts = `3600 / interval_seconds` (1 imp/Wh meter). No
-  pulse for 120 s reports 0 W.
-- **Display.** Live watts on the TM1637 (kW abbreviation past 9999 W), a dash
-  pattern when idle, `nAn` when WiFi is down.
-- **MQTT / Home Assistant.** Publishes and subscribes (see below), and pushes
-  Home Assistant MQTT-discovery configs so 5 entities appear automatically.
+*Solid arrow: sent. Dashed arrows: implemented in the driver, never seen.*
 
-## Engineering story
+What I know:
 
-**Symptom.** The join failed every time with physical access to the mainboard.
+- The radio receives the Ducobox. The driver logs incoming packets on serial, so frequency and modulation are right: 868.326 MHz, GFSK, 38.38 kBaud, variable length with CRC.
+- Having the mainboard open and pressing the pairing button made no difference.
 
-**Measurement.** The sniffer receives the Ducobox packets well, so RX,
-modulation and frequency are correct.
+My guess at the time was timing: the Ducobox takes a join only while it is in pairing mode, and the gateway's first burst has to land in that window. I never proved it. Without a join there is no way to send a command, and the decoded ventilation mode also needs one (the driver only reads mode messages addressed to its own address).
 
-**Cause.** The join handshake is fully implemented (multi-stage, with ACK retry).
-The likely gap: the Ducobox only accepts a join while *it* is in pairing mode,
-and that window has to line up with the gateway's join burst
-(`AUTO_JOIN_DELAY_S`, default 5 s) — timing that was never reliably hit.
+What solved the real problem, too much heat in the room, was an RF switch with a parameter mode. That ended this project.
 
-**Fix.** None for Duco. Sending commands needs a completed join, so control
-stayed out of reach. The project was shelved once an RF-switch parameter-mode
-workaround solved the actual goal (de-heating the room).
+## The half that works
 
-**What stays open.** The pairing timing and a successful join were never
-reached. See [docs/mqtt-and-config.md](docs/mqtt-and-config.md) for topics and
-setup.
+```mermaid
+flowchart LR
+    LED["Meter LED"] --> PT["Phototransistor on A0"]
+    PT --> ESP["D1 Mini"]
+    ESP --> SEG["3-digit display"]
+    ESP -->|MQTT| HA["Home Assistant"]
+```
 
-## Build / run
+- The meter gives 10 pulses per Wh, so power is `360 / seconds between pulses` watts. A pulse starts above 0.7 of full scale and ends below 0.3. After 120 s without one the reading is 0 W.
+- The display shows `- - -` at zero, watts up to 999, kW with one decimal from 1000 W, `Er` from 10 kW, and `nAn` without WiFi.
+- Home Assistant discovers 5 entities by itself. The topics are in [docs/mqtt-and-config.md](docs/mqtt-and-config.md).
+- Firmware updates go over the air.
 
-PlatformIO:
+## Build and flash
 
 ```bash
-# USB
-pio run -e d1_mini -t upload
+cp include/secrets.example.h include/secrets.h   # WiFi and OTA password, not committed
+
+pio run -e d1_mini -t upload                     # USB
 pio device monitor -b 115200
-
-# OTA (set --auth in platformio.ini to your OTA password first)
-pio run -e d1_mini_ota -t upload
+pio run -e d1_mini_ota -t upload                 # over the air
 ```
 
-> The OTA password in `platformio.ini` is a placeholder (`YOUR_OTA_PASSWORD`).
-> Set it to match `OTA_PASSWORD` in `secrets.h` for OTA to authenticate.
+For OTA, replace `YOUR_OTA_PASSWORD` in `platformio.ini` with the `OTA_PASSWORD` from `secrets.h`.
 
-WiFi + OTA credentials live in `include/secrets.h`, which is not committed:
+Before you use it on your own network or meter:
 
-```bash
-cp include/secrets.example.h include/secrets.h
-```
+- The static IP, gateway and DNS are written into `connectWifi()` in `src/main.cpp`. The `STATIC_*` macros in `config.h` are not used. The OTA target IP is in `platformio.ini`, the MQTT broker in `config.h`.
+- Check your meter's impulse constant. The formula in `src/main.cpp` is for 10 000 imp/kWh. The comment in `config.h` still says 1000.
 
 ## Repo layout
 
 ```
-src/main.cpp        firmware entry point
+src/main.cpp        firmware
 include/            config.h, secrets template
-lib/Duco/           CC1101 driver + Duco protocol state machine
-lib/DucoCC1101/     duplicate copy of lib/Duco/
-platformio.ini      PlatformIO environments (d1_mini, d1_mini_ota)
+lib/Duco/           CC1101 driver and Duco protocol state machine
+lib/DucoCC1101/     second copy of the driver
+platformio.ini      d1_mini, d1_mini_ota
 ```
 
-## Limits and open items
+The two driver copies differ in one check. `lib/DucoCC1101/` accepts the join4 message without comparing the CO2 sensor ID, a hack for the BASIC-2v3 board. `lib/Duco/` still compares it. The join never got far enough for this to matter.
 
-- The Duco join / pairing never completed here, so the firmware never sent
-  ventilation commands.
-- `lib/Duco/` and `lib/DucoCC1101/` are duplicate copies of the same driver.
-- Static IP `<static-ip>` and MQTT broker `<broker-ip>` are hardcoded for a
-  private LAN — change them for your network.
-- `config.h` comment says "1 imp/Wh"; confirm your meter's impulse constant and
-  adjust the watt formula if it differs.
-- OTA password must match between `secrets.h` (firmware) and `platformio.ini`
-  (uploader).
+## Credits and license
 
-## Credits
-
-Duco RF driver/protocol adapted from
-[arnemauer/Ducobox-ESPEasy-Plugin](https://github.com/arnemauer/Ducobox-ESPEasy-Plugin).
-
-## License
-
-The LICENSE file says MIT License. Personal/reference project.
+The Duco RF driver and protocol come from [arnemauer/Ducobox-ESPEasy-Plugin](https://github.com/arnemauer/Ducobox-ESPEasy-Plugin). MIT License, see [LICENSE](LICENSE). Personal project.
