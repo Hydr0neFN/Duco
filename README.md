@@ -36,9 +36,9 @@ What I know:
 - The radio receives the Ducobox. The driver logs incoming packets on serial, so frequency and modulation are right: 868.326 MHz, GFSK, 38.38 kBaud, variable length with CRC.
 - Having the mainboard open and pressing the pairing button made no difference.
 
-My guess at the time was timing: the Ducobox takes a join only while it is in pairing mode, and the gateway's first burst has to land in that window. I never proved it. Without a join there is no way to send a command, and the decoded ventilation mode also needs one (the driver only reads mode messages addressed to its own address).
+My guesses are timing (the Ducobox takes a join only while it is in pairing mode, and the gateway's first burst has to land in that window) or rotating keys. I proved neither. Without a join there is no way to send a command, and the decoded ventilation mode also needs one (the driver only reads mode messages addressed to its own address).
 
-What solved the real problem, too much heat in the room, was an RF switch with a parameter mode. That ended this project.
+The real problem was too much heat in the room. I started this believing the unit has no persistent fan-level mode. Later research showed that its own panel has one, so the gateway was no longer needed and I stopped.
 
 ## The half that works
 
